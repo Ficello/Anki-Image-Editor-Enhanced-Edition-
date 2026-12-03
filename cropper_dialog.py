@@ -318,6 +318,11 @@ class CropDialog(QDialog):
                 self.editor.loadNoteKeepingFocus()
             except Exception:
                 pass
+        elif hasattr(self.editor, "reload_note"):
+            try:
+                self.editor.reload_note()
+            except Exception:
+                pass
         elif not getattr(self.editor, "addMode", False):
             mw.requireReset()
 

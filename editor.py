@@ -25,9 +25,34 @@ from .cropper_dialog import CropDialog
 from .utils import get_config
 from .i18n import tr
 
-ADDON_PACKAGE = mw.addonManager.addonFromModule(__name__) or "789309990"
+ADDON_PACKAGE = mw.addonManager.addonFromModule(__name__) or "Image_Editor_Enhanced"
 ICONS_PATH = os.path.join(os.path.dirname(__file__), "icons")
 QT6 = QT_VERSION_STR.split(".")[0] == "6"
+_EDITOR_JS_CACHE: str | None = None
+
+
+def _get_editor_js_source() -> str:
+    global _EDITOR_JS_CACHE
+    if _EDITOR_JS_CACHE is None:
+        js_path = os.path.join(os.path.dirname(__file__), "web", "editor.js")
+        with open(js_path, "r", encoding="utf-8") as fp:
+            _EDITOR_JS_CACHE = fp.read()
+    return _EDITOR_JS_CACHE
+
+
+def _build_inject_js() -> str:
+    action_label = json.dumps(tr("edit_image_menu"))
+    js_source = _get_editor_js_source()
+    return (
+        f"if (!window.addonAnno) {{\n{js_source}\n}}\n"
+        f"if (window.addonAnno) {{ addonAnno.actionBtnTitle = {action_label}; addonAnno.addListener(); }}"
+    )
+
+
+def inject_editor_js(editor: Editor):
+    if not editor or not getattr(editor, "web", None):
+        return
+    editor.web.eval(_build_inject_js())
 
 
 def open_annotate_window(editor: Editor, name="", path="", src="", create_new=False, data_url="", skip_crop_init=False):
@@ -61,6 +86,10 @@ def handle_open_image(editor: Editor, raw_src: str):
 
 
 def add_context_menu_action(wv: EditorWebView, m: QMenu):
+    for act in m.actions():
+        if act.data() == "image_editor_crop":
+            return
+
     if QT6:
         context_data = wv.lastContextMenuRequest()
     else:
@@ -77,11 +106,20 @@ def add_context_menu_action(wv: EditorWebView, m: QMenu):
         path_str = str(image_path) if is_local else ""
 
         edit_act = m.addAction(tr("edit_image_menu"))
+        edit_act.setData("image_editor_crop")
         edit_act.triggered.connect(
             lambda _, path=path_str, nm=image_name, src=raw_url_str: open_crop_window(
                 wv.editor, name=nm, path=path, src=src
             )
         )
+
+
+def on_webview_context_menu(wv: Any, m: QMenu):
+    if not isinstance(wv, WEBVIEW_CLASSES) or isinstance(wv, EditorWebView):
+        return
+    if not getattr(wv, "editor", None):
+        return
+    add_context_menu_action(wv, m)
 
 
 def handle_webview_message(handled: tuple[bool, Any], message: str, context: Any) -> tuple[bool, Any]:
@@ -152,7 +190,11 @@ def on_toolbar_button_clicked(editor: Editor):
         else:
             open_annotate_window(editor, create_new=True)
 
-    editor.web.evalWithCallback("addonAnno.getSelectedImageSrc()", callback)
+    js_expr = (
+        f"(function() {{\n{_build_inject_js()}\n"
+        "return window.addonAnno ? window.addonAnno.getSelectedImageSrc() : null;\n})()"
+    )
+    editor.web.evalWithCallback(js_expr, callback)
 
 
 def setup_editor_buttons(btns, editor: "Editor"):
@@ -202,11 +244,22 @@ def register_with_shared_menu():
         pass
 
 
+def on_editor_did_init(editor: Editor):
+    inject_editor_js(editor)
+
+
+def on_editor_did_load_note(editor: Editor):
+    inject_editor_js(editor)
+
+
 register_with_shared_menu()
 mw.addonManager.setWebExports(__name__, r"web/editor.js")
 mw.addonManager.setConfigAction(__name__, on_config)
 addHook("EditorWebView.contextMenuEvent", add_context_menu_action)
-addHook('setupEditorButtons', setup_editor_buttons)
+gui_hooks.editor_did_init_buttons.append(setup_editor_buttons)
+gui_hooks.editor_did_init.append(on_editor_did_init)
+gui_hooks.editor_did_load_note.append(on_editor_did_load_note)
+gui_hooks.webview_will_show_context_menu.append(on_webview_context_menu)
 gui_hooks.webview_will_set_content.append(insert_js)
 gui_hooks.editor_will_load_note.append(on_editor_note_load)
 gui_hooks.webview_did_receive_js_message.append(handle_webview_message)

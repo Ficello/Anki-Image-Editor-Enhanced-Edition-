@@ -8,7 +8,7 @@ from aqt import mw
 
 def get_addon_id() -> str:
     addon_id = mw.addonManager.addonFromModule(__name__)
-    return addon_id or "789309990"
+    return addon_id or "Image_Editor_Enhanced"
 
 
 def get_addon_config() -> dict:

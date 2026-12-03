@@ -1,7 +1,11 @@
 (function () {
+  if (window.addonAnno) {
+    return;
+  }
   let targetEl = { tagName: "" };
   let targetElOrd = 0;
   let targetField = null;
+  let docListenersBound = false;
   const addonAnno = {};
 
   function verIsOver50() {
@@ -53,7 +57,7 @@
           })
         );
       } catch (e) {
-        const fieldEls = document.querySelectorAll(".rich-text-input, .field, [contenteditable='true']");
+        const fieldEls = document.querySelectorAll(".rich-text-input, .field, .ProseMirror, [contenteditable='true']");
         for (const el of fieldEls) {
           fields.push(el.shadowRoot || el);
         }
@@ -77,22 +81,22 @@
   }
 
   function getActiveImage() {
-    if (targetEl && targetEl.tagName === "IMG") {
+    if (targetEl && targetEl.tagName === "IMG" && targetEl.isConnected) {
       return targetEl;
     }
-    return document.querySelector("img.ProseMirror-selectednode") ||
-           (targetField && targetField.querySelector("img")) ||
-           document.querySelector(".field img, [contenteditable='true'] img");
+    return document.querySelector("img.ProseMirror-selectednode, .ProseMirror-selectednode img") ||
+           (targetField && targetField.isConnected && targetField.querySelector("img")) ||
+           document.querySelector(".rich-text-input img, .field img, .ProseMirror img, [contenteditable='true'] img");
   }
 
   // Returns selected image src for Ctrl+Shift+I or null
   addonAnno.getSelectedImageSrc = function () {
     // 1. If user clicked on an image
-    if (targetEl && targetEl.tagName === "IMG") {
+    if (targetEl && targetEl.tagName === "IMG" && targetEl.isConnected) {
       return targetEl.getAttribute("src") || targetEl.src;
     }
-    // 2. If an image is selected in ProseMirror
-    const selNode = document.querySelector("img.ProseMirror-selectednode");
+    // 2. If an image is selected in ProseMirror (img or wrapper node-view)
+    const selNode = document.querySelector("img.ProseMirror-selectednode, .ProseMirror-selectednode img");
     if (selNode) {
       targetEl = selNode;
       return selNode.getAttribute("src") || selNode.src;
@@ -107,6 +111,17 @@
           targetEl = img;
           return img.getAttribute("src") || img.src;
         }
+      }
+    }
+    // 4. Fallback: if the focused/current field has a single image
+    const field = currentField();
+    if (field) {
+      const imgs = field.querySelectorAll("img");
+      if (imgs.length === 1) {
+        targetEl = imgs[0];
+        targetField = field;
+        targetElOrd = 0;
+        return imgs[0].getAttribute("src") || imgs[0].src;
       }
     }
     return null;
@@ -130,7 +145,31 @@
     }
   };
 
+  function findFieldContainer(el) {
+    if (!el || !el.closest) return null;
+    return el.closest(".rich-text-input, .field, .ProseMirror, [contenteditable='true']");
+  }
+
   addonAnno.addListener = async function () {
+    if (!docListenersBound) {
+      docListenersBound = true;
+      const onDocImageEvent = function (e) {
+        const path = e.composedPath ? e.composedPath() : [e.target];
+        for (const node of path) {
+          if (node && node.tagName === "IMG") {
+            const field = findFieldContainer(node);
+            if (field) {
+              updateTargetImage(node, field);
+            }
+            break;
+          }
+        }
+      };
+      document.addEventListener("contextmenu", onDocImageEvent, true);
+      document.addEventListener("click", onDocImageEvent, true);
+      document.addEventListener("mousedown", onDocImageEvent, true);
+    }
+
     const fields = await getFieldElements();
     for (const field of fields) {
       if (!field || field.dataset.annoBound) continue;
@@ -326,8 +365,8 @@
 
     // Confirm that an image is actively selected before adding image editing button
     const hasActiveImage = !!(
-      (targetEl && targetEl.tagName === "IMG") ||
-      document.querySelector("img.ProseMirror-selectednode") ||
+      (targetEl && targetEl.tagName === "IMG" && targetEl.isConnected) ||
+      document.querySelector("img.ProseMirror-selectednode, .ProseMirror-selectednode img") ||
       el.querySelector("img")
     );
     if (!hasActiveImage) return false;
