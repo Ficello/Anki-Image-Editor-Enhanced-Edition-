@@ -84,9 +84,28 @@
     if (targetEl && targetEl.tagName === "IMG" && targetEl.isConnected) {
       return targetEl;
     }
-    return document.querySelector("img.ProseMirror-selectednode, .ProseMirror-selectednode img") ||
-           (targetField && targetField.isConnected && targetField.querySelector("img")) ||
-           document.querySelector(".rich-text-input img, .field img, .ProseMirror img, [contenteditable='true'] img");
+    const selNode = document.querySelector("img.ProseMirror-selectednode, .ProseMirror-selectednode img");
+    if (selNode) {
+      return selNode;
+    }
+    if (targetField && targetField.isConnected) {
+      const imgs = targetField.getElementsByTagName("img");
+      if (imgs[targetElOrd]) return imgs[targetElOrd];
+      if (imgs[0]) return imgs[0];
+    }
+    const cur = currentField();
+    if (cur) {
+      const curImg = cur.querySelector("img");
+      if (curImg) return curImg;
+    }
+    const shadowHosts = document.querySelectorAll(".rich-text-editable");
+    for (const host of shadowHosts) {
+      if (host.shadowRoot) {
+        const shadowImg = host.shadowRoot.querySelector("img");
+        if (shadowImg) return shadowImg;
+      }
+    }
+    return document.querySelector(".rich-text-input img, .field img, .ProseMirror img, [contenteditable='true'] img");
   }
 
   // Returns selected image src for Ctrl+Shift+I or null
@@ -127,27 +146,52 @@
     return null;
   };
 
-  addonAnno.openCropperForImage = function (img) {
-    const target = img || getActiveImage();
-    if (!target) return;
-    const rawSrc = target.getAttribute("src") || target.src;
+  function sendPyCmd(cmd) {
     if (typeof pycmd === "function") {
-      pycmd("addonAnno_cropImage:" + encodeURIComponent(rawSrc));
+      pycmd(cmd);
+    } else if (typeof bridgeCommand === "function") {
+      bridgeCommand(cmd);
     }
+  }
+
+  addonAnno.openCropperForImage = function (img, fallbackSrc) {
+    const target = img || getActiveImage();
+    const rawSrc = target ? (target.getAttribute("src") || target.src) : (fallbackSrc || "");
+    if (!rawSrc) return;
+    sendPyCmd("addonAnno_cropImage:" + encodeURIComponent(rawSrc));
   };
 
-  addonAnno.openFullEditorForImage = function (img) {
+  addonAnno.openFullEditorForImage = function (img, fallbackSrc) {
     const target = img || getActiveImage();
-    if (!target) return;
-    const rawSrc = target.getAttribute("src") || target.src;
-    if (typeof pycmd === "function") {
-      pycmd("addonAnno_editImage:" + encodeURIComponent(rawSrc));
-    }
+    const rawSrc = target ? (target.getAttribute("src") || target.src) : (fallbackSrc || "");
+    if (!rawSrc) return;
+    sendPyCmd("addonAnno_editImage:" + encodeURIComponent(rawSrc));
   };
+
+  function matchesShortcut(e, shortcutStr) {
+    if (!shortcutStr || typeof shortcutStr !== "string") return false;
+    const parts = shortcutStr.split("+").map(p => p.trim().toLowerCase()).filter(Boolean);
+    if (!parts.length) return false;
+    const keyPart = parts[parts.length - 1];
+    const mods = new Set(parts.slice(0, -1));
+    const needCtrl = mods.has("ctrl") || mods.has("control") || mods.has("meta") || mods.has("cmd");
+    const needShift = mods.has("shift");
+    const needAlt = mods.has("alt");
+
+    if ((e.ctrlKey || e.metaKey) !== needCtrl) return false;
+    if (e.shiftKey !== needShift) return false;
+    if (e.altKey !== needAlt) return false;
+
+    const evKey = (e.key || "").toLowerCase();
+    if (evKey === keyPart) return true;
+    if (keyPart === "space" && (evKey === " " || e.code === "Space")) return true;
+    if (keyPart.length === 1 && e.code && e.code.toLowerCase() === "key" + keyPart) return true;
+    return false;
+  }
 
   function findFieldContainer(el) {
     if (!el || !el.closest) return null;
-    return el.closest(".rich-text-input, .field, .ProseMirror, [contenteditable='true']");
+    return el.closest(".rich-text-input, .field, .ProseMirror, anki-editable, [contenteditable='true'], [contenteditable='']");
   }
 
   addonAnno.addListener = async function () {
@@ -157,10 +201,11 @@
         const path = e.composedPath ? e.composedPath() : [e.target];
         for (const node of path) {
           if (node && node.tagName === "IMG") {
-            const field = findFieldContainer(node);
-            if (field) {
-              updateTargetImage(node, field);
+            if (node.closest && node.closest(".toolbar, #top-bar, .editor-toolbar, .popover, .floating")) {
+              break;
             }
+            const field = findFieldContainer(node);
+            updateTargetImage(node, field);
             break;
           }
         }
@@ -185,18 +230,14 @@
       field.addEventListener("click", onImageEvent);
       field.addEventListener("mousedown", onImageEvent);
 
-      // Mirror keyboard shortcut inside ProseMirror contenteditable
+      // Mirror active keyboard shortcut inside ProseMirror contenteditable
       field.addEventListener("keydown", function (e) {
-        if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === "I" || e.key === "i")) {
-          e.preventDefault();
-          e.stopPropagation();
-          const src = addonAnno.getSelectedImageSrc();
-          if (src) {
-            addonAnno.openCropperForImage();
-          } else {
-            addonAnno.openFullEditorForImage();
+        const activeShortcut = addonAnno.shortcut !== undefined ? addonAnno.shortcut : "Ctrl+Shift+I";
+          if (matchesShortcut(e, activeShortcut)) {
+            e.preventDefault();
+            e.stopPropagation();
+            sendPyCmd("addonAnno_editSelected");
           }
-        }
       });
     }
 
@@ -319,6 +360,8 @@
     btn.className = "btn-addon-anno-action";
     btn.title = title;
     btn.setAttribute("aria-label", title);
+    btn.tabIndex = -1;
+    btn.setAttribute("tabindex", "-1");
 
     btn.style.display = "inline-flex";
     btn.style.alignItems = "center";
@@ -339,6 +382,11 @@
     });
     btn.addEventListener("mouseleave", () => {
       btn.style.backgroundColor = "transparent";
+    });
+
+    btn.addEventListener("mousedown", function (e) {
+      e.preventDefault();
+      e.stopPropagation();
     });
 
     btn.addEventListener("click", function (e) {
@@ -394,12 +442,17 @@
           </g>
         </svg>
       `;
+      const capturedImg = getActiveImage();
+      const capturedSrc = capturedImg ? (capturedImg.getAttribute("src") || capturedImg.src || "") : "";
       const btnTitle = addonAnno.actionBtnTitle || "Image Editor (Crop / Edit)";
       const editBtn = createActionButton(btnTitle, drawIconSvg, () => {
-        addonAnno.openCropperForImage();
+        const active = getActiveImage();
+        const imgArg = active || (capturedImg && capturedImg.isConnected ? capturedImg : null);
+        addonAnno.openCropperForImage(imgArg, capturedSrc);
       });
 
-      container.appendChild(editBtn);
+      const toolbar = container.querySelector('[role="toolbar"], .button-toolbar');
+      (toolbar || container).appendChild(editBtn);
     });
   }
 

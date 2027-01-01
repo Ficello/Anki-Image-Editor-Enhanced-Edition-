@@ -149,6 +149,17 @@ class CropDialog(QDialog):
             replace_all = get_config("replace_all", hidden=True, notexist=False)
             default_ratio = get_config("default_ratio", notexist="free")
             default_filter = get_config("default_filter", notexist="none")
+            try:
+                export_quality = int(get_config("export_quality", notexist=95))
+            except (TypeError, ValueError):
+                export_quality = 95
+            export_quality = max(50, min(100, export_quality))
+            options = {
+                "replaceAll": bool(replace_all),
+                "exportQuality": export_quality / 100.0,
+                "defaultRatio": default_ratio or "free",
+                "defaultFilter": default_filter or "none",
+            }
             translations = get_all_translations()
             js = (
                 f"window.initCropperLocale({json.dumps(translations)});\n"
@@ -156,18 +167,9 @@ class CropDialog(QDialog):
                 f"{json.dumps(self.image_data_url)}, "
                 f"{json.dumps(self.image_name)}, "
                 f"{json.dumps(self.mime_type)}, "
-                f"{json.dumps(bool(replace_all))}"
+                f"{json.dumps(options)}"
                 f");\n"
             )
-            # Apply default ratio and filter if configured
-            if default_ratio and default_ratio != "free":
-                ratio_map = {"1:1": "1", "4:3": "1.333333", "16:9": "1.777778", "3:2": "1.5"}
-                if default_ratio in ratio_map:
-                    val = ratio_map[default_ratio]
-                    js += f"setTimeout(() => {{ const b = document.querySelector('[data-ratio=\"{val}\"]'); if (b) b.click(); }}, 100);\n"
-            if default_filter and default_filter != "none":
-                js += f"setTimeout(() => {{ const sel = document.getElementById('select-filter'); if (sel) {{ sel.value = '{default_filter}'; sel.dispatchEvent(new Event('change')); }} }}, 100);\n"
-
             self.web.eval(js)
 
         elif cmd.startswith("crop_save:"):

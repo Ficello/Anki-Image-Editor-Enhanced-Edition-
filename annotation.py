@@ -86,6 +86,10 @@ class AnnotateDialog(QDialog):
         mainLayout.addWidget(self.web, stretch=1)
 
         btnLayout = QHBoxLayout()
+        resetButton = QPushButton(tr("btn_reset"))
+        resetButton.clicked.connect(self.reset)
+        btnLayout.addWidget(resetButton)
+
         btnLayout.addStretch(1)
 
         replaceAll = QCheckBox(tr("chk_replace_all"))
@@ -95,17 +99,13 @@ class AnnotateDialog(QDialog):
         replaceAll.stateChanged.connect(self.check_changed)
         btnLayout.addWidget(replaceAll)
 
-        okButton = QPushButton(tr("btn_ok"))
-        okButton.clicked.connect(self.save)
-        btnLayout.addWidget(okButton)
-
         cancelButton = QPushButton(tr("btn_discard"))
         cancelButton.clicked.connect(self.discard)
         btnLayout.addWidget(cancelButton)
 
-        resetButton = QPushButton(tr("btn_reset"))
-        resetButton.clicked.connect(self.reset)
-        btnLayout.addWidget(resetButton)
+        okButton = QPushButton(tr("btn_ok"))
+        okButton.clicked.connect(self.save)
+        btnLayout.addWidget(okButton)
 
         okButton.setDefault(False)
         okButton.setAutoDefault(False)

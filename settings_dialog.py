@@ -116,7 +116,8 @@ class ImageEditorConfigDialog(QDialog):
         # Info raccourci clavier
         lbl_shortcut_info = QLabel(tr("settings_shortcut_info"))
         lbl_shortcut_info.setWordWrap(True)
-        lbl_shortcut_info.setStyleSheet("color: #888899; font-size: 11px;")
+        muted_color = "#94a3b8" if is_dark_mode() else "#475569"
+        lbl_shortcut_info.setStyleSheet(f"color: {muted_color}; font-size: 11px;")
         layout.addWidget(lbl_shortcut_info)
 
         # Buttons

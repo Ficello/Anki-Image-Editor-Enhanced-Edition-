@@ -13,7 +13,7 @@ An advanced, high-performance image editing, cropping, and annotation add-on for
 | **Quick Annotations on Cropper** | Requires launching vector editor | **Integrated pointer arrows, focus frames, and highlighters** without switching windows |
 | **Fine Tilt / Straighten Slider** | 90° increments only | **Precision tilt slider (-45° to +45°)** to straighten crooked scans or textbook photos |
 | **Medical Filters (Invert / Contrast)** | None | **Instant Negative / Invert filter** for X-rays and CT scans, plus High Contrast & Grayscale |
-| **Lossless Full Editor Switch** | Cropped state was discarded | **Seamless handoff**: cropped canvas and in-place annotations carry over directly into Method-Draw |
+| **Lossless Full Editor Switch** | Cropped state was discarded | Transfers the cropped canvas and annotations directly to Method-Draw |
 | **Floating Popover Integration** | Not supported | **Targeted quick-action button** in Anki's floating image bubble menu |
 | **Native Settings Dialog & config.md** | Blocked with "no config" tooltip | **Dedicated Qt settings interface** and comprehensive native `config.md` documentation |
 | **Internationalization (i18n)** | English only | **Native translation into over 40 Anki languages** with automatic locale detection |
@@ -34,9 +34,10 @@ An advanced, high-performance image editing, cropping, and annotation add-on for
 3. **Toolbar Button / Shortcut**: Press `Ctrl + Shift + I` to edit the selected image, or open a blank canvas to create a new vector drawing from scratch.
 4. **Fast Crop & In-Place Tools**:
    - Choose a ratio preset or adjust the crop box.
+   - Hold `Space` to pan across a zoomed image, or press `0` to fit the image to the window.
    - Use the **Redact** tool (`B`) to mask sensitive information.
-   - Use the **Arrow** tool (`A`), **Frame** tool, or **Highlight** tool for quick indicators.
-   - Adjust the **Tilt slider** to straighten misaligned photos.
+   - Use the **Arrow** tool (`A`), **Frame** tool (`F`), or **Highlight** tool (`M`) with customizable colors and stroke thickness.
+   - Adjust the **Tilt slider** to straighten misaligned photos (double-click the angle value to reset to `0°`).
    - Select **Invert (Negative)** for radiographic images.
 5. **Switch to Full Vector Editor**: Click *Full Editor* to carry over your crop and annotations into Method-Draw for complex vector shapes and text labels.
 
@@ -49,11 +50,16 @@ An advanced, high-performance image editing, cropping, and annotation add-on for
 
 ### Fast Cropper & Annotation Modal
 - `Enter`: Save and apply changes.
-- `Esc`: Cancel and close dialog.
+- `Esc`: Cancel active drawing stroke, or close dialog.
 - `Ctrl + Z`: Undo last drawn annotation.
+- `Ctrl + Y` / `Ctrl + Shift + Z`: Redo last undone annotation.
+- `Space` (hold): Pan across zoomed image.
+- `0`: Fit image to window.
 - `C`: Activate Crop box tool.
 - `B`: Activate Redaction / Blackout tool.
 - `A`: Activate Pointer Arrow tool.
+- `F`: Activate Focus Frame tool.
+- `M`: Activate Highlighter tool.
 - `I`: Toggle Invert / Negative filter (radiography mode).
 - `R` / `L`: Rotate +90° right / -90° left.
 - `H` / `V`: Flip horizontal / vertical.

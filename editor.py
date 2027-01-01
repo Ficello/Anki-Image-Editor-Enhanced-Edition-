@@ -29,6 +29,13 @@ ADDON_PACKAGE = mw.addonManager.addonFromModule(__name__) or "Image_Editor_Enhan
 ICONS_PATH = os.path.join(os.path.dirname(__file__), "icons")
 QT6 = QT_VERSION_STR.split(".")[0] == "6"
 _EDITOR_JS_CACHE: str | None = None
+_ACTIVE_SHORTCUT: str | None = None
+
+
+def _get_active_shortcut() -> str:
+    if _ACTIVE_SHORTCUT is not None:
+        return _ACTIVE_SHORTCUT
+    return get_config("shortcut_editor", notexist="Ctrl+Shift+I") or "Ctrl+Shift+I"
 
 
 def _get_editor_js_source() -> str:
@@ -42,10 +49,11 @@ def _get_editor_js_source() -> str:
 
 def _build_inject_js() -> str:
     action_label = json.dumps(tr("edit_image_menu"))
+    active_shortcut = json.dumps(_get_active_shortcut())
     js_source = _get_editor_js_source()
     return (
         f"if (!window.addonAnno) {{\n{js_source}\n}}\n"
-        f"if (window.addonAnno) {{ addonAnno.actionBtnTitle = {action_label}; addonAnno.addListener(); }}"
+        f"if (window.addonAnno) {{ addonAnno.actionBtnTitle = {action_label}; addonAnno.shortcut = {active_shortcut}; addonAnno.addListener(); }}"
     )
 
 
@@ -67,17 +75,39 @@ def open_crop_window(editor: Editor, name="", path="", src=""):
     )
 
 
-def handle_open_image(editor: Editor, raw_src: str):
-    if "/" in raw_src:
-        image_name = raw_src.split("/")[-1].split("?")[0]
-    elif "\\" in raw_src:
-        image_name = raw_src.split("\\")[-1].split("?")[0]
-    else:
-        image_name = raw_src.split("?")[0]
+def _resolve_image_source(raw_src: str) -> tuple[str, str, bool]:
+    """Resolve raw img src into (image_name, local_path_str, is_external)."""
+    raw_src = (raw_src or "").strip()
+    if raw_src.startswith("data:image/"):
+        return ("", "", True)
 
-    is_external = raw_src.startswith("http://") or raw_src.startswith("https://") or raw_src.startswith("data:image/")
-    image_path = Path(mw.col.media.dir()) / image_name if not is_external and image_name else None
-    path_str = str(image_path) if (image_path and image_path.is_file()) else ""
+    clean_src = raw_src.split("#")[0].split("?")[0]
+    if "/" in clean_src:
+        image_name = clean_src.split("/")[-1]
+    elif "\\" in clean_src:
+        image_name = clean_src.split("\\")[-1]
+    else:
+        image_name = clean_src
+
+    is_http = raw_src.startswith(("http://", "https://"))
+    is_local_anki_url = raw_src.startswith(("http://127.0.0.1:", "http://localhost:"))
+
+    if (not is_http or is_local_anki_url) and image_name:
+        media_dir = Path(mw.col.media.dir())
+        cand = media_dir / image_name
+        if cand.is_file():
+            return (image_name, str(cand), False)
+        unquoted = unquote(image_name)
+        if unquoted != image_name:
+            cand_unquoted = media_dir / unquoted
+            if cand_unquoted.is_file():
+                return (unquoted, str(cand_unquoted), False)
+
+    return (image_name, "", is_http)
+
+
+def handle_open_image(editor: Editor, raw_src: str):
+    image_name, path_str, is_external = _resolve_image_source(raw_src)
 
     if path_str or is_external:
         open_crop_window(editor, name=image_name, path=path_str, src=raw_src)
@@ -138,21 +168,15 @@ def handle_webview_message(handled: tuple[bool, Any], message: str, context: Any
         prefix_len = len("addonAnno_editImage:") if is_full_draw else len("addonAnno_cropImage:")
         raw_src = unquote(message[prefix_len:])
 
-        if "/" in raw_src:
-            image_name = raw_src.split("/")[-1].split("?")[0]
-        elif "\\" in raw_src:
-            image_name = raw_src.split("\\")[-1].split("?")[0]
-        else:
-            image_name = raw_src.split("?")[0]
-
-        is_external = raw_src.startswith("http://") or raw_src.startswith("https://") or raw_src.startswith("data:image/")
-        image_path = Path(mw.col.media.dir()) / image_name if not is_external and image_name else None
+        image_name, path_str, is_external = _resolve_image_source(raw_src)
 
         editor = None
         if isinstance(context, EDITOR_CLASSES):
             editor = context
         elif isinstance(context, WEBVIEW_CLASSES):
             editor = getattr(context, "editor", None)
+        elif hasattr(context, "editor") and isinstance(context.editor, EDITOR_CLASSES):
+            editor = context.editor
         elif hasattr(mw, "app"):
             for widget in mw.app.topLevelWidgets():
                 if hasattr(widget, "editor") and isinstance(widget.editor, EDITOR_CLASSES):
@@ -161,8 +185,6 @@ def handle_webview_message(handled: tuple[bool, Any], message: str, context: Any
 
         if not editor:
             return handled
-
-        path_str = str(image_path) if (image_path and image_path.is_file()) else ""
 
         if path_str or is_external:
             if is_full_draw:
@@ -198,6 +220,7 @@ def on_toolbar_button_clicked(editor: Editor):
 
 
 def setup_editor_buttons(btns, editor: "Editor"):
+    global _ACTIVE_SHORTCUT
     hotkey = get_config("shortcut_editor", notexist="Ctrl+Shift+I")
     broker = getattr(mw, "shortcut_broker", None)
     if broker and hasattr(broker, "claim"):
@@ -212,10 +235,12 @@ def setup_editor_buttons(btns, editor: "Editor"):
             )
         except Exception:
             pass
+    _ACTIVE_SHORTCUT = hotkey or ""
+    tip_text = f"{tr('addon_name')} ({hotkey})" if hotkey else tr("addon_name")
     icon = os.path.join(ICONS_PATH, "draw.svg")
     b = editor.addButton(icon, "Image Editor",
                          lambda o=editor: on_toolbar_button_clicked(o),
-                         tip=tr("toolbar_tooltip"),
+                         tip=tip_text,
                          keys=hotkey, disables=True)
     btns.append(b)
     return btns
@@ -223,7 +248,8 @@ def setup_editor_buttons(btns, editor: "Editor"):
 
 def on_editor_note_load(js: str, note: anki.notes.Note, editor: Editor):
     action_label = tr("edit_image_menu")
-    js += f"\nif (window.addonAnno) {{ addonAnno.actionBtnTitle = {json.dumps(action_label)}; addonAnno.addListener(); }}"
+    active_shortcut = json.dumps(_get_active_shortcut())
+    js += f"\nif (window.addonAnno) {{ addonAnno.actionBtnTitle = {json.dumps(action_label)}; addonAnno.shortcut = {active_shortcut}; addonAnno.addListener(); }}"
     return js
 
 
